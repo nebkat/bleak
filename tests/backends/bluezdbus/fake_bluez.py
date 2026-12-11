@@ -53,12 +53,25 @@ class FakeAdapter1(ServiceInterface):
             "StartDiscovery": [],
             "StopDiscovery": [],
         }
+        self.unanswered: set[str] = set()
+        self._release_held = asyncio.Event()
+        self._held: set[asyncio.Task[Any]] = set()
 
-    def _answer(self, member: str) -> None:
+    async def _answer(self, member: str) -> None:
         self.calls.append(member)
+        if member in self.unanswered:
+            task = asyncio.current_task()
+            assert task is not None
+            self._held.add(task)
+            await self._release_held.wait()
+            return
         errors = self.errors[member]
         if errors and (error := errors.pop(0)) is not None:
             raise DBusError(error, f"fake {member} error")
+
+    async def release_held(self) -> None:
+        self._release_held.set()
+        await asyncio.gather(*self._held)
 
     @dbus_property(access=PropertyAccess.READ)
     def Powered(self) -> DBusBool:
@@ -69,16 +82,16 @@ class FakeAdapter1(ServiceInterface):
         return ["central", "peripheral"]
 
     @method()
-    def SetDiscoveryFilter(self, filter: DBusDict) -> None:
-        self._answer("SetDiscoveryFilter")
+    async def SetDiscoveryFilter(self, filter: DBusDict) -> None:
+        await self._answer("SetDiscoveryFilter")
 
     @method()
-    def StartDiscovery(self) -> None:
-        self._answer("StartDiscovery")
+    async def StartDiscovery(self) -> None:
+        await self._answer("StartDiscovery")
 
     @method()
-    def StopDiscovery(self) -> None:
-        self._answer("StopDiscovery")
+    async def StopDiscovery(self) -> None:
+        await self._answer("StopDiscovery")
 
 
 class FakeDevice1(ServiceInterface):
@@ -234,6 +247,7 @@ class RealDBusDaemon:
     async def stop(self) -> None:
         """Kill the daemon and reap it."""
         if self.bluez_bus is not None:
+            await self.adapter.release_held()
             await self.device.release_held()
         self.kill()
         if self.process is not None:

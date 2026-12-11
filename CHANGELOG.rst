@@ -22,6 +22,10 @@ Removed
 -------
 * Removed support for Python 3.10.
 
+Fixed
+-----
+* Fixed scanning hanging forever in BlueZ backend when ``bluetoothd`` does not answer.
+
 `3.1.0`_ (2026-11-07)
 =====================
 

@@ -55,6 +55,9 @@ from bleak.exc import (
 
 logger = logging.getLogger(__name__)
 
+# libdbus's default method call timeout; dbus-fast has none
+CALL_TIMEOUT = 25.0
+
 AdvertisementCallback = Callable[[str, Device1], None]
 """
 A callback that is called when advertisement data is received.
@@ -229,6 +232,17 @@ class BlueZManager:
         """
         if adapter_path not in self._properties:
             raise BleakError(f"adapter '{adapter_path.split('/')[-1]}' not found")
+
+    async def _call_with_timeout(self, message: Message) -> Message:
+        assert self._bus
+
+        try:
+            async with asyncio.timeout(CALL_TIMEOUT):
+                return await self._bus.call(message)
+        except TimeoutError as ex:
+            raise TimeoutError(
+                f"BlueZ did not answer {message.member} on {message.path}"
+            ) from ex
 
     def _check_device(self, device_path: str) -> None:
         """
@@ -573,7 +587,7 @@ class BlueZManager:
             adapter_path,
         )
 
-        reply = await self._bus.call(
+        reply = await self._call_with_timeout(
             Message(
                 destination=defs.BLUEZ_SERVICE,
                 path=adapter_path,
@@ -594,7 +608,7 @@ class BlueZManager:
             )
             return None
 
-        reply = await self._bus.call(
+        reply = await self._call_with_timeout(
             Message(
                 destination=defs.BLUEZ_SERVICE,
                 path=adapter_path,
@@ -652,7 +666,7 @@ class BlueZManager:
 
             try:
                 # Apply the filters
-                reply = await self._bus.call(
+                reply = await self._call_with_timeout(
                     Message(
                         destination=defs.BLUEZ_SERVICE,
                         path=adapter_path,
@@ -665,7 +679,7 @@ class BlueZManager:
                 assert_reply(reply)
 
                 # Start scanning
-                reply = await self._bus.call(
+                reply = await self._call_with_timeout(
                     Message(
                         destination=defs.BLUEZ_SERVICE,
                         path=adapter_path,
@@ -689,7 +703,7 @@ class BlueZManager:
                     async with self._bus_lock:
                         assert self._bus
 
-                        reply = await self._bus.call(
+                        reply = await self._call_with_timeout(
                             Message(
                                 destination=defs.BLUEZ_SERVICE,
                                 path=adapter_path,
@@ -715,7 +729,7 @@ class BlueZManager:
                                 raise
                         else:
                             # remove the filters
-                            reply = await self._bus.call(
+                            reply = await self._call_with_timeout(
                                 Message(
                                     destination=defs.BLUEZ_SERVICE,
                                     path=adapter_path,
@@ -782,7 +796,7 @@ class BlueZManager:
                 # running bleak and multiple scanners within a single interpreter
                 monitor_path = f"/org/bleak/{os.getpid()}/{id(monitor)}"
 
-                reply = await self._bus.call(
+                reply = await self._call_with_timeout(
                     Message(
                         destination=defs.BLUEZ_SERVICE,
                         path=adapter_path,
@@ -823,7 +837,7 @@ class BlueZManager:
 
                         self._bus.unexport(monitor_path, monitor)
 
-                        reply = await self._bus.call(
+                        reply = await self._call_with_timeout(
                             Message(
                                 destination=defs.BLUEZ_SERVICE,
                                 path=adapter_path,
